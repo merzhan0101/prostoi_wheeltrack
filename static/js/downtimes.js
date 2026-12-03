@@ -89,7 +89,105 @@ document.addEventListener('DOMContentLoaded', function () {
     const eqDropdown = document.getElementById('eq-dropdown');
     const eqHiddenId = document.getElementById('modal-equipment-id');
 
+    // TEST
+        // Оборудование, для которого нужно выбрать конкретный элемент (id в нижнем регистре)
+    const EQUIPMENT_PARTS = {
+        // Манипулятор Glama С1
+        '8c5713a6-cc5f-11ed-8163-00155d16fe68': ['Glama C1.1', 'Glama C1.2'],
+        // Система охлаждения и смазки Bemers для пресса МН-5000
+        '79b46068-c49c-11ed-8163-00155d16fe68': ['Bemers 4', 'Бак охлаждения со смазкой'],
+        // Система охлаждения и смазки Bemers для пресса МН-10000
+        'b1a155c0-c496-11ed-8163-00155d16fe68': ['Bemers 1', 'Bemers 2', 'Bemers 3', 'Бак охлаждения со смазкой'],
+    };
 
+    let selectedParts = {}; // { equipmentId: ['Glama C1.1', ...] }
+
+    function renderEquipmentParts() {
+        const group = document.getElementById('equipment-parts-group');
+        const box = document.getElementById('equipment-parts');
+        if (!group || !box) return;
+
+        box.innerHTML = '';
+
+        // забываем выбор для оборудования, которое убрали
+        const activeIds = selectedEquipments.map(e => e.id.toLowerCase());
+        Object.keys(selectedParts).forEach(id => {
+            if (!activeIds.includes(id)) delete selectedParts[id];
+        });
+
+        let any = false;
+
+        selectedEquipments.forEach(eq => {
+            const id = eq.id.toLowerCase();
+            const parts = EQUIPMENT_PARTS[id];
+            if (!parts) return;
+            any = true;
+
+            const title = document.createElement('div');
+            title.className = 'parts-title';
+            title.textContent = eq.name;
+            box.appendChild(title);
+
+            const list = document.createElement('div');
+            list.className = 'parts-list';
+
+            parts.forEach(part => {
+                const label = document.createElement('label');
+                label.className = 'part-option';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.value = part;
+                cb.checked = (selectedParts[id] || []).includes(part);
+                cb.onchange = () => {
+                    selectedParts[id] = Array.from(
+                        list.querySelectorAll('input:checked')
+                    ).map(i => i.value);
+                    syncCommentPrefix();
+                };
+
+                label.appendChild(cb);
+                label.appendChild(document.createTextNode(' ' + part));
+                list.appendChild(label);
+            });
+
+            box.appendChild(list);
+        });
+
+        group.style.display = any ? '' : 'none';
+        syncCommentPrefix();   // оборудование могли убрать — обновляем префикс
+    }
+
+    // "Glama C1.1, Glama C1.2" (без дублей, в порядке выбора оборудования)
+    function collectPartsPrefix() {
+        const result = [];
+        selectedEquipments.forEach(eq => {
+            (selectedParts[eq.id.toLowerCase()] || []).forEach(p => {
+                if (!result.includes(p)) result.push(p);
+            });
+        });
+        return result.join(', ');
+    }
+
+    // Префикс, который сейчас стоит в начале поля "Комментарий"
+    let currentPrefix = '';
+
+    // Обновляет префикс в textarea, не трогая текст пользователя
+    function syncCommentPrefix() {
+        const textarea = document.getElementById('modal-comment');
+        if (!textarea) return;
+
+        const parts = collectPartsPrefix();
+        const newPrefix = parts ? parts + ': ' : '';
+
+        const value = textarea.value;
+        const userText = (currentPrefix && value.startsWith(currentPrefix))
+            ? value.slice(currentPrefix.length)
+            : value;
+
+        textarea.value = newPrefix + userText;
+        currentPrefix = newPrefix;
+    }
 
     let selectedEquipments = [];
 
@@ -110,6 +208,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 renderSelectedEquipments();
             };
         });
+
+        renderEquipmentParts();
     }
 
     let selectedResponsibleDepartments = [];
@@ -450,8 +550,15 @@ renderSelectedEquipments();
 
             const equipmentIds = selectedEquipments.map(x => x.id);
 
+            // const typeId = document.getElementById('modal-type').value;
+            // const comment = document.getElementById('modal-comment').value.trim();
+
             const typeId = document.getElementById('modal-type').value;
-            const comment = document.getElementById('modal-comment').value.trim();
+            const commentValue = document.getElementById('modal-comment').value;
+            const userText = (currentPrefix && commentValue.startsWith(currentPrefix))
+                ? commentValue.slice(currentPrefix.length)
+                : commentValue;
+            const comment = commentValue.trim();   // уходит на сервер как есть
 
             if (equipmentIds.length === 0) {
                 alert("Ошибка: Выберите хотя бы одно оборудование!");
@@ -463,10 +570,20 @@ renderSelectedEquipments();
             //     return;
             // }
 
-            if (!comment) {
+            if (!userText.trim()) {
                 alert("Ошибка: Поле 'Комментарий' обязательно для заполнения!");
                 document.getElementById('modal-comment').style.borderColor = 'red';
                 document.getElementById('modal-comment').focus();
+                return;
+            }
+
+            // обязательно выбрать элемент для оборудования с уточнением
+            const missing = selectedEquipments.find(eq =>
+                EQUIPMENT_PARTS[eq.id.toLowerCase()] &&
+                !(selectedParts[eq.id.toLowerCase()] || []).length
+            );
+            if (missing) {
+                alert(`Ошибка: выберите элемент для «${missing.name}»`);
                 return;
             }
 
